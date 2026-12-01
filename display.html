@@ -113,24 +113,35 @@
     }
 
     function playBellSound() {
-      if (!audioCtx) return;
-      // 딩(E5) - 동(C5) - 댕(G4) 3화음 차임벨
-      const notes = [659.25, 523.25, 392.00];
-      notes.forEach((freq, idx) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, audioCtx.currentTime + idx * 0.28);
+  if (!audioCtx) return;
+  // 경쾌한 호출 팡파레 멜로디 (G4 - C5 - E5 - G5)
+  const melody = [
+    { freq: 392.00, delay: 0.00, duration: 0.22 },
+    { freq: 523.25, delay: 0.18, duration: 0.22 },
+    { freq: 659.25, delay: 0.36, duration: 0.22 },
+    { freq: 783.99, delay: 0.56, duration: 0.85 }
+  ];
 
-        gain.gain.setValueAtTime(0.4, audioCtx.currentTime + idx * 0.28);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + idx * 0.28 + 0.8);
+  melody.forEach(note => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    // triangle 파형은 sine보다 시끄러운 환경에서 소리가 더 또렷하게 들립니다.
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(note.freq, audioCtx.currentTime + note.delay);
 
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(audioCtx.currentTime + idx * 0.28);
-        osc.stop(audioCtx.currentTime + idx * 0.28 + 0.85);
-      });
-    }
+    const start = audioCtx.currentTime + note.delay;
+    const end = start + note.duration;
+
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(0.6, start + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, end);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(end + 0.05);
+  });
+}
 
     function triggerCallAlert(boothName, studentName) {
       playBellSound();
