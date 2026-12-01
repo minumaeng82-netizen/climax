@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>클라이맥스 페스티벌 - 실시간 호출 현황</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Pretendard', -apple-system, sans-serif; margin: 0; padding: 0; }
+    body { background: #0F172A; color: #FFFFFF; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    
+    header {
+      background: #1E293B; padding: 20px 32px; display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 2px solid #334155;
+    }
+    header h1 { font-size: 2rem; font-weight: 900; letter-spacing: -0.5px; color: #38BDF8; }
+    .sound-btn {
+      background: #334155; color: #F8FAFC; border: 1px solid #475569; padding: 10px 18px;
+      border-radius: 10px; font-size: 1rem; font-weight: 700; cursor: pointer;
+    }
+    .sound-btn.active { background: #16A34A; border-color: #16A34A; }
+
+    /* 5개 부스 칼럼 레이아웃 */
+    .board-grid {
+      flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px;
+      padding: 20px; overflow: hidden;
+    }
+    .booth-column {
+      background: #1E293B; border-radius: 16px; border: 1px solid #334155;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .col-header {
+      background: #2563EB; padding: 18px 12px; text-align: center; font-size: 1.45rem; font-weight: 800;
+    }
+    .col-list {
+      flex: 1; padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+    }
+    .wait-card {
+      background: #0F172A; border: 1px solid #334155; border-radius: 12px; padding: 14px 16px;
+      display: flex; align-items: center; gap: 12px; font-size: 1.3rem; font-weight: 700;
+    }
+    .wait-card.called {
+      background: #F59E0B; color: #0F172A; border-color: #FBBF24; font-weight: 900;
+    }
+    .rank {
+      background: #334155; color: #FFFFFF; width: 32px; height: 32px; border-radius: 8px;
+      display: flex; align-items: center; justify-content: center; font-size: 1rem; flex-shrink: 0;
+    }
+    .wait-card.called .rank { background: #0F172A; color: #FBBF24; }
+
+    /* 대형 호출 알림 오버레이 */
+    .call-overlay {
+      display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.88);
+      align-items: center; justify-content: center; z-index: 999; padding: 40px;
+    }
+    .call-overlay.active { display: flex; animation: popIn 0.25s ease-out; }
+    .call-box {
+      background: #FFFFFF; color: #0F172A; border-radius: 32px; padding: 60px 80px;
+      text-align: center; border: 10px solid #F59E0B; max-width: 900px; width: 100%;
+    }
+    .call-booth {
+      display: inline-block; background: #2563EB; color: #FFFFFF; font-size: 2.2rem;
+      font-weight: 800; padding: 12px 32px; border-radius: 16px; margin-bottom: 28px;
+    }
+    .call-student { font-size: 5rem; font-weight: 900; color: #0F172A; line-height: 1.2; margin-bottom: 24px; }
+    .call-msg { font-size: 2rem; color: #475569; font-weight: 700; }
+
+    @keyframes popIn {
+      0% { transform: scale(0.85); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CLIMAX FESTIVAL 실시간 부스 대기 & 호출 현황</h1>
+    <button class="sound-btn" id="soundBtn" onclick="enableAudio()">🔇 알림음 켜기 (클릭)</button>
+  </header>
+
+  <div class="board-grid" id="boardGrid"></div>
+
+  <!-- 대형 호출 팝업 -->
+  <div class="call-overlay" id="callOverlay">
+    <div class="call-box">
+      <div class="call-booth" id="popupBooth">슬라임만들기</div>
+      <div class="call-student" id="popupStudent">5학년 2반 김다수</div>
+      <div class="call-msg">지금 해당 부스로 입장해 주세요!</div>
+    </div>
+  </div>
+
+  <script>
+    // ▼ 본인의 Supabase URL과 ANON KEY로 교체하세요
+    const SUPABASE_URL = 'YOUR_SUPABASE_URL';
+    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const BOOTHS = ['슬라임만들기', '방탈출', '볼꾸와 팔찌', '타투', '스티커 뽑기'];
+    let audioCtx = null;
+    let overlayTimer = null;
+
+    // 브라우저 오디오 활성화 및 딩동댕 벨소리 재생
+    function enableAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      const btn = document.getElementById('soundBtn');
+      btn.classList.add('active');
+      btn.innerText = '🔊 호출 벨소리 켜짐';
+      playBellSound();
+    }
+
+    function playBellSound() {
+      if (!audioCtx) return;
+      // 딩(E5) - 동(C5) - 댕(G4) 3화음 차임벨
+      const notes = [659.25, 523.25, 392.00];
+      notes.forEach((freq, idx) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime + idx * 0.28);
+
+        gain.gain.setValueAtTime(0.4, audioCtx.currentTime + idx * 0.28);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + idx * 0.28 + 0.8);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(audioCtx.currentTime + idx * 0.28);
+        osc.stop(audioCtx.currentTime + idx * 0.28 + 0.85);
+      });
+    }
+
+    function triggerCallAlert(boothName, studentName) {
+      playBellSound();
+      document.getElementById('popupBooth').innerText = boothName;
+      document.getElementById('popupStudent').innerText = studentName;
+      
+      const overlay = document.getElementById('callOverlay');
+      overlay.classList.add('active');
+
+      clearTimeout(overlayTimer);
+      overlayTimer = setTimeout(() => {
+        overlay.classList.remove('active');
+      }, 5000); // 5초간 크게 표시
+    }
+
+    async function fetchBoard() {
+      const { data, error } = await db
+        .from('festival_queue')
+        .select('*')
+        .order('created_at', { ascending: true });
+
+      if (error) return console.error(error);
+      renderBoard(data || []);
+    }
+
+    function renderBoard(reservations) {
+      const grid = document.getElementById('boardGrid');
+      grid.innerHTML = BOOTHS.map(booth => {
+        const list = reservations.filter(r => r.booth_name === booth);
+        const itemsHTML = list.length === 0
+          ? `<div style="text-align:center; color:#64748B; margin-top:40px;">대기 없음</div>`
+          : list.map((item, idx) => `
+              <div class="wait-card ${item.status === 'called' ? 'called' : ''}">
+                <div class="rank">${idx + 1}</div>
+                <div>${item.student_name}</div>
+              </div>
+            `).join('');
+
+        return `
+          <div class="booth-column">
+            <div class="col-header">${booth}</div>
+            <div class="col-list">${itemsHTML}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 실시간 변경 감지
+    db.channel('display-channel')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'festival_queue' }, (payload) => {
+        fetchBoard();
+        // 운영자가 호출 버튼을 눌러 UPDATE가 발생했을 때만 대형 알림 실행
+        if (payload.eventType === 'UPDATE' && payload.new.status === 'called') {
+          triggerCallAlert(payload.new.booth_name, payload.new.student_name);
+        }
+      })
+      .subscribe();
+
+    fetchBoard();
+  </script>
+</body>
+</html>
