@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>클라이맥스 페스티벌 - 부스 운영자</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Pretendard', -apple-system, sans-serif; margin: 0; padding: 0; }
+    body { background: #F1F5F9; color: #0F172A; }
+    header { background: #0F172A; color: #FFFFFF; padding: 20px; text-align: center; }
+    header h1 { font-size: 1.5rem; }
+
+    .booth-tabs {
+      display: flex; overflow-x: auto; background: #FFFFFF; border-bottom: 2px solid #E2E8F0;
+      padding: 12px 16px; gap: 10px; justify-content: center;
+    }
+    .tab-btn {
+      padding: 10px 18px; border-radius: 10px; border: 1px solid #CBD5E1; background: #F8FAFC;
+      font-size: 1rem; font-weight: 700; color: #475569; cursor: pointer; white-space: nowrap;
+    }
+    .tab-btn.active { background: #2563EB; color: #FFFFFF; border-color: #2563EB; }
+
+    .container { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+    .status-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 16px; background: #FFFFFF; padding: 16px 20px; border-radius: 12px;
+      border: 1px solid #E2E8F0;
+    }
+    .status-header h2 { font-size: 1.3rem; }
+    .count-pill { background: #DBEAFE; color: #1D4ED8; padding: 6px 14px; border-radius: 20px; font-weight: 800; }
+
+    .queue-list { display: flex; flex-direction: column; gap: 12px; }
+    .queue-item {
+      background: #FFFFFF; border: 2px solid #E2E8F0; border-radius: 14px; padding: 18px 20px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .queue-item.called { border-color: #F59E0B; background: #FFFBEB; }
+    
+    .student-info { display: flex; align-items: center; gap: 14px; }
+    .order-num {
+      width: 36px; height: 36px; border-radius: 50%; background: #1E293B; color: #FFFFFF;
+      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 1rem;
+    }
+    .student-name { font-size: 1.25rem; font-weight: 800; }
+    .called-tag {
+      font-size: 0.85rem; background: #F59E0B; color: #FFFFFF; padding: 3px 8px;
+      border-radius: 6px; font-weight: 700; margin-left: 8px;
+    }
+
+    .actions { display: flex; gap: 8px; }
+    .btn {
+      padding: 12px 18px; border-radius: 10px; border: none; font-size: 1rem; font-weight: 700; cursor: pointer;
+    }
+    .btn-call { background: #16A34A; color: #FFFFFF; }
+    .btn-call:active { background: #15803D; }
+    .btn-delete { background: #EF4444; color: #FFFFFF; }
+    .btn-delete:active { background: #DC2626; }
+
+    .empty-state {
+      text-align: center; padding: 60px 20px; background: #FFFFFF; border-radius: 14px;
+      color: #94A3B8; font-size: 1.1rem; border: 1px dashed #CBD5E1;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CLIMAX FESTIVAL - 부스 운영자 관리</h1>
+  </header>
+
+  <div class="booth-tabs" id="boothTabs"></div>
+
+  <div class="container">
+    <div class="status-header">
+      <h2 id="currentBoothTitle">슬라임만들기 대기 명단</h2>
+      <span class="count-pill" id="waitCount">대기 0명</span>
+    </div>
+    <div class="queue-list" id="queueList"></div>
+  </div>
+
+  <script>
+    // ▼ 본인의 Supabase URL과 ANON KEY로 교체하세요
+    const SUPABASE_URL = 'YOUR_SUPABASE_URL';
+    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const BOOTHS = ['슬라임만들기', '방탈출', '볼꾸와 팔찌', '타투', '스티커 뽑기'];
+    let currentBooth = BOOTHS[0];
+    let allReservations = [];
+
+    function renderTabs() {
+      const tabsEl = document.getElementById('boothTabs');
+      tabsEl.innerHTML = BOOTHS.map(b => `
+        <button class="tab-btn ${b === currentBooth ? 'active' : ''}" onclick="selectBooth('${b}')">
+          ${b}
+        </button>
+      `).join('');
+    }
+
+    function selectBooth(boothName) {
+      currentBooth = boothName;
+      document.getElementById('currentBoothTitle').innerText = `${boothName} 대기 명단`;
+      renderTabs();
+      renderQueue();
+    }
+
+    async function fetchQueue() {
+      const { data, error } = await db
+        .from('festival_queue')
+        .select('*')
+        .order('created_at', { ascending: true });
+
+      if (error) return console.error(error);
+      allReservations = data || [];
+      renderQueue();
+    }
+
+    function renderQueue() {
+      const listEl = document.getElementById('queueList');
+      const filtered = allReservations.filter(item => item.booth_name === currentBooth);
+      
+      document.getElementById('waitCount').innerText = `대기 ${filtered.length}팀(명)`;
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="empty-state">현재 예약 대기 중인 학생이 없습니다.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((item, idx) => `
+        <div class="queue-item ${item.status === 'called' ? 'called' : ''}">
+          <div class="student-info">
+            <div class="order-num">${idx + 1}</div>
+            <div>
+              <span class="student-name">${item.student_name}</span>
+              ${item.status === 'called' ? '<span class="called-tag">호출됨</span>' : ''}
+            </div>
+          </div>
+          <div class="actions">
+            <button class="btn btn-call" onclick="callStudent('${item.id}')">호출</button>
+            <button class="btn btn-delete" onclick="deleteStudent('${item.id}', '${item.student_name}')">완료/삭제</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // 호출하기 (called_at 갱신으로 재호출 시에도 전광판 알림 트리거)
+    async function callStudent(id) {
+      const { error } = await db
+        .from('festival_queue')
+        .update({ status: 'called', called_at: new Date().toISOString() })
+        .eq('id', id);
+
+      if (error) alert('호출 처리 중 오류가 발생했습니다.');
+    }
+
+    // 입장 완료 또는 미방문 삭제
+    async function deleteStudent(id, name) {
+      if (!confirm(`[${name}] 학생을 명단에서 삭제할까요?\n(입장 완료 또는 미방문 시 삭제)`)) return;
+      const { error } = await db.from('festival_queue').delete().eq('id', id);
+      if (error) alert('삭제 중 오류가 발생했습니다.');
+    }
+
+    db.channel('admin-channel')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'festival_queue' }, fetchQueue)
+      .subscribe();
+
+    renderTabs();
+    fetchQueue();
+  </script>
+</body>
+</html>
