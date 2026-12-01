@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>클라이맥스 페스티벌 - 실시간 호출 현황</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./config.js"></script>
   <style>
     * { box-sizing: border-box; font-family: 'Pretendard', -apple-system, sans-serif; margin: 0; padding: 0; }
     body { background: #0F172A; color: #FFFFFF; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
@@ -89,59 +90,27 @@
   </div>
 
   <script>
-    // ▼ 본인의 Supabase URL과 ANON KEY로 교체하세요
-    const SUPABASE_URL = 'https://tapdjakqduljbjqxucon.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_PPVlZMhybOElqmW8t6zeMw_3ioWIT4q';
-    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const db = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
 
     const BOOTHS = ['슬라임만들기', '방탈출', '볼꾸와 팔찌', '타투', '스티커 뽑기'];
-    let audioCtx = null;
+    const callAudio = new Audio('./call_sound.mp3');
+    callAudio.volume = 1.0; // 최대 볼륨
     let overlayTimer = null;
 
-    // 브라우저 오디오 활성화 및 딩동댕 벨소리 재생
+    // 브라우저 오디오 권한 활성화 및 테스트 재생
     function enableAudio() {
-      if (!audioCtx) {
-        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
       const btn = document.getElementById('soundBtn');
       btn.classList.add('active');
-      btn.innerText = '🔊 호출 벨소리 켜짐';
+      btn.innerText = '🔊 호출 알림음 켜짐';
       playBellSound();
     }
 
     function playBellSound() {
-  if (!audioCtx) return;
-  // 경쾌한 호출 팡파레 멜로디 (G4 - C5 - E5 - G5)
-  const melody = [
-    { freq: 392.00, delay: 0.00, duration: 0.22 },
-    { freq: 523.25, delay: 0.18, duration: 0.22 },
-    { freq: 659.25, delay: 0.36, duration: 0.22 },
-    { freq: 783.99, delay: 0.56, duration: 0.85 }
-  ];
-
-  melody.forEach(note => {
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    // triangle 파형은 sine보다 시끄러운 환경에서 소리가 더 또렷하게 들립니다.
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(note.freq, audioCtx.currentTime + note.delay);
-
-    const start = audioCtx.currentTime + note.delay;
-    const end = start + note.duration;
-
-    gain.gain.setValueAtTime(0.001, start);
-    gain.gain.exponentialRampToValueAtTime(0.6, start + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, end);
-
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(start);
-    osc.stop(end + 0.05);
-  });
-}
+      callAudio.currentTime = 0;
+      callAudio.play().catch(err => {
+        console.error('음원 재생 실패 (상단 알림음 켜기 버튼 클릭 여부 확인):', err);
+      });
+    }
 
     function triggerCallAlert(boothName, studentName) {
       playBellSound();
