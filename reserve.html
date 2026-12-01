@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>클라이맥스 페스티벌 - 부스 예약</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Pretendard', -apple-system, sans-serif; margin: 0; padding: 0; }
+    body { background: #F4F6F9; color: #1E293B; display: flex; flex-direction: column; min-height: 100vh; }
+    header { background: #1E293B; color: #FFFFFF; padding: 24px; text-align: center; }
+    header h1 { font-size: 1.8rem; font-weight: 800; letter-spacing: -0.5px; }
+    header p { color: #94A3B8; margin-top: 6px; font-size: 1rem; }
+
+    .container { max-width: 960px; width: 100%; margin: 32px auto; padding: 0 20px; flex: 1; }
+    .booth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+    
+    .booth-card {
+      background: #FFFFFF; border: 2px solid #E2E8F0; border-radius: 16px; padding: 28px 24px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .booth-card:hover { transform: translateY(-3px); border-color: #3B82F6; }
+    .booth-title { font-size: 1.4rem; font-weight: 800; color: #0F172A; margin-bottom: 8px; }
+    .booth-meta { font-size: 0.95rem; color: #64748B; margin-bottom: 16px; }
+    .wait-badge {
+      display: inline-block; background: #EFF6FF; color: #2563EB; font-weight: 700;
+      padding: 6px 12px; border-radius: 8px; font-size: 0.95rem; margin-bottom: 20px;
+    }
+    .btn-reserve {
+      width: 100%; padding: 14px; background: #2563EB; color: #FFFFFF; border: none;
+      border-radius: 12px; font-size: 1.1rem; font-weight: 700; cursor: pointer;
+    }
+    .btn-reserve:active { background: #1D4ED8; }
+
+    .info-banner {
+      margin-top: 28px; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 12px;
+      padding: 16px 20px; text-align: center; color: #475569; font-size: 0.95rem;
+    }
+
+    /* 모달 */
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.6);
+      align-items: center; justify-content: center; padding: 20px; z-index: 100;
+    }
+    .modal-backdrop.active { display: flex; }
+    .modal {
+      background: #FFFFFF; width: 100%; max-width: 440px; border-radius: 20px;
+      padding: 32px 28px; text-align: center;
+    }
+    .modal h2 { font-size: 1.5rem; margin-bottom: 8px; color: #0F172A; }
+    .modal p { color: #64748B; font-size: 0.95rem; margin-bottom: 20px; }
+    .modal input {
+      width: 100%; padding: 16px; font-size: 1.2rem; border: 2px solid #CBD5E1;
+      border-radius: 12px; text-align: center; margin-bottom: 20px; outline: none;
+    }
+    .modal input:focus { border-color: #2563EB; }
+    .modal-actions { display: flex; gap: 12px; }
+    .modal-actions button {
+      flex: 1; padding: 14px; border-radius: 12px; font-size: 1.05rem; font-weight: 700; border: none; cursor: pointer;
+    }
+    .btn-cancel { background: #E2E8F0; color: #334155; }
+    .btn-submit { background: #2563EB; color: #FFFFFF; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CLIMAX FESTIVAL 부스 예약</h1>
+    <p>체험 인원이 가득 찬 부스는 아래에서 대기 예약을 해주세요</p>
+  </header>
+
+  <div class="container">
+    <div class="booth-grid" id="boothGrid"></div>
+    <div class="info-banner">
+      ※ <strong>디폼블럭</strong> 부스는 인원 제한 없이 상시 입장 가능합니다.
+    </div>
+  </div>
+
+  <!-- 예약 입력 모달 -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal" id="modalContent">
+      <h2 id="modalTitle">부스 예약하기</h2>
+      <p id="modalDesc">호출 화면에 표시될 이름을 입력하세요.</p>
+      <input type="text" id="studentNameInput" placeholder="예: 5학년 2반 김다수" maxlength="20" />
+      <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeModal()">취소</button>
+        <button class="btn-submit" onclick="submitReservation()">예약 완료</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ▼ 본인의 Supabase URL과 ANON KEY로 교체하세요
+    const SUPABASE_URL = 'YOUR_SUPABASE_URL';
+    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const BOOTHS = [
+      { name: '슬라임만들기', capacity: '동시 8명 (개별)', placeholder: '학년 반 이름 입력' },
+      { name: '방탈출', capacity: '동시 2명 (팀 단위)', placeholder: '팀 이름 또는 2명 이름 입력' },
+      { name: '볼꾸와 팔찌', capacity: '동시 8명 (개별)', placeholder: '학년 반 이름 입력' },
+      { name: '타투', capacity: '동시 2명 (개별)', placeholder: '학년 반 이름 입력' },
+      { name: '스티커 뽑기', capacity: '동시 8명 (개별)', placeholder: '학년 반 이름 입력' }
+    ];
+
+    let selectedBooth = null;
+    let queueCounts = {};
+
+    async function fetchCounts() {
+      const { data, error } = await db.from('festival_queue').select('booth_name');
+      if (error) return console.error(error);
+      
+      queueCounts = {};
+      data.forEach(row => {
+        queueCounts[row.booth_name] = (queueCounts[row.booth_name] || 0) + 1;
+      });
+      renderBooths();
+    }
+
+    function renderBooths() {
+      const grid = document.getElementById('boothGrid');
+      grid.innerHTML = BOOTHS.map(b => {
+        const count = queueCounts[b.name] || 0;
+        return `
+          <div class="booth-card">
+            <div>
+              <div class="booth-title">${b.name}</div>
+              <div class="booth-meta">${b.capacity}</div>
+              <div class="wait-badge">현재 대기: ${count}팀(명)</div>
+            </div>
+            <button class="btn-reserve" onclick="openModal('${b.name}')">예약하기</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openModal(boothName) {
+      selectedBooth = BOOTHS.find(b => b.name === boothName);
+      document.getElementById('modalTitle').innerText = `[${selectedBooth.name}] 예약`;
+      document.getElementById('modalDesc').innerText = selectedBooth.name === '방탈출' 
+        ? '방탈출은 2인 1팀으로 입장합니다. 팀명이나 두 사람의 이름을 적어주세요.'
+        : '호출 전광판에 표시될 학년, 반, 이름을 적어주세요.';
+      const input = document.getElementById('studentNameInput');
+      input.placeholder = selectedBooth.placeholder;
+      input.value = '';
+      document.getElementById('modalBackdrop').classList.add('active');
+      setTimeout(() => input.focus(), 100);
+    }
+
+    function closeModal() {
+      document.getElementById('modalBackdrop').classList.remove('active');
+      selectedBooth = null;
+    }
+
+    async function submitReservation() {
+      const nameInput = document.getElementById('studentNameInput');
+      const studentName = nameInput.value.trim();
+      if (!studentName) {
+        alert('이름을 입력해주세요!');
+        nameInput.focus();
+        return;
+      }
+
+      const { error } = await db.from('festival_queue').insert([
+        { booth_name: selectedBooth.name, student_name: studentName, status: 'waiting' }
+      ]);
+
+      if (error) {
+        alert('예약 중 오류가 발생했습니다. 다시 시도해주세요.');
+        console.error(error);
+        return;
+      }
+
+      // 완료 피드백 후 자동 닫기
+      const modal = document.getElementById('modalContent');
+      const originalHTML = modal.innerHTML;
+      modal.innerHTML = `
+        <h2 style="color:#16A34A; margin-bottom:12px;">예약이 완료되었습니다!</h2>
+        <p style="font-size:1.15rem; color:#1E293B; font-weight:700;">[${selectedBooth.name}] ${studentName}</p>
+        <p style="margin-top:12px;">전광판에서 이름이 호출되면 부스로 와주세요.</p>
+      `;
+
+      setTimeout(() => {
+        closeModal();
+        modal.innerHTML = originalHTML;
+      }, 2200);
+    }
+
+    // 실시간 구독
+    db.channel('reserve-channel')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'festival_queue' }, fetchCounts)
+      .subscribe();
+
+    fetchCounts();
+  </script>
+</body>
+</html>
